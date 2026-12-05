@@ -9,6 +9,7 @@
 import PAGE from "./index.html";
 import EVENTS_PAGE from "./events.html";
 import { handleEvents, sessionOf, ensureEventTables } from "./events-api.js";
+import { handleAgentApi } from "./agent-api.js";
 import { moveDatabase } from "./move-db.js";
 import TEXT_MEDIUM from "./fonts/AnthropicSerif-Text-Medium.bin";
 import TEXT_MEDIUM_ITALIC from "./fonts/AnthropicSerif-Text-MediumItalic.bin";
@@ -71,6 +72,7 @@ export default {
     }
     await moveDatabase(env);
     const path = url.pathname.slice("/api/".length);
+    if (path.startsWith("v1/")) return handleAgentApi(request, env, url, path.slice(3));
     if (/^(login|logout|state|events\/[A-Za-z0-9_-]+|rosters|chairs|admins|deleted|accounts|passwords|password|standin|account|fresh|photos|photo|applications|feedback)$/.test(path)) return handleEvents(request, env, url, path);
     // The script editor: the CA passcode, or a signed-in account of the event tool (not the teacher's, which only reads)
     const expected = env.PASSCODE ? await sha256(String(env.PASSCODE).replace(/\s+/g, "").toLowerCase()) : PASSCODE_SHA256;
