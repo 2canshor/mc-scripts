@@ -810,3 +810,9 @@ export async function handleEvents(request, env, url, path) {
   }
   return json({ error: "not found" }, 404);
 }
+
+export {
+  GROUPS, MAX_EVENT, hex, sha, json, accountOf, newPassword, setPassword, dropAccount,
+  codeOf, isCode, oneLeading, ensureTeachers, dropTeachers, unsealAll, settingOf,
+  saveSetting, splitParas, units, stamp, trimLog, hkNow, hkToday
+};
