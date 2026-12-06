@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="darkreader-lock">
+  <meta name="theme-color" content="#FBFBF9" media="(prefers-color-scheme: light)">
+  <!-- tell-ok: palette claude dark foundation Background 3 -->
+  <meta name="theme-color" content="#141413" media="(prefers-color-scheme: dark)">
+  <title>CA Event Centre</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="icon.svg">
+  <link rel="apple-touch-icon" href="icon.svg">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="CA Event">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+TC:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div id="app" class="app-root"></div>
+  <dialog id="app-dialog" class="app-dialog" closedby="any" aria-labelledby="dialog-title">
+    <div id="app-dialog-stage" class="dialog-stage"></div>
+    <div id="dialog-hig-select-popover" class="float-popover" popover="auto" style="min-inline-size:176px;"></div>
+    <div id="dialog-smart-filter-popover" class="float-popover smart-filter-popover" popover="auto"></div>
+  </dialog>
+  <div id="hig-select-popover" class="float-popover" popover="auto" style="min-inline-size:176px;"></div>
+  <div id="smart-filter-popover" class="float-popover smart-filter-popover" popover="auto"></div>
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
+  <div id="push-banner" class="push-banner" popover="manual" role="region" aria-live="assertive"></div>
+  <script src="data.js"></script>
+  <script src="i18n.js"></script>
+  <script src="exports.js"></script>
+  <script type="module" src="backend-bridge.js"></script>
+  <script src="v28-intake.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

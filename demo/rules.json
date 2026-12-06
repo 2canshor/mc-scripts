@@ -1,0 +1,564 @@
+{
+  "meta": {
+    "name": "CA Event Centre 2.0 Executable Domain Rules",
+    "version": "2.1.0-stage-b",
+    "effectiveTerm": "2026-2027 Term 2",
+    "designPrinciple": "Zero-Drift Declarative Rule Spec — shared identically by browser ES modules, Node verification, and future PostgreSQL/Supabase RLS",
+    "governance": {
+      "oneChangePerYear": true,
+      "maxAnnualTweaks": 3,
+      "midTermFreeze": true,
+      "caTeacherUltimateAdmin": true
+    }
+  },
+  "constants": {
+    "teams": [
+      { "id": "mc-a", "name": "司儀 A 隊", "func": "mc", "pairId": "mc-b" },
+      { "id": "mc-b", "name": "司儀 B 隊", "func": "mc", "pairId": "mc-a" },
+      { "id": "bs-a", "name": "後台 A 隊", "func": "bs", "pairId": "bs-b" },
+      { "id": "bs-b", "name": "後台 B 隊", "func": "bs", "pairId": "bs-a" },
+      { "id": "rc-a", "name": "接待 A 隊", "func": "rc", "pairId": "rc-b" },
+      { "id": "rc-b", "name": "接待 B 隊", "func": "rc", "pairId": "rc-a" }
+    ],
+    "nonRotationTeams": ["非輪值", "主席"],
+    "tracks": ["Standard", "Special"],
+    "teacherCodePattern": "^[A-Z0-9]{2,8}$",
+    "roleSortOrder": {
+      "CA_TEACHER": 0,
+      "HOST_TEACHER": 1,
+      "EVENT_LEAD": 2,
+      "CO_LEAD_PRIMARY": 3,
+      "CO_LEAD_DEPUTY": 4,
+      "CORE": 5,
+      "MEMBER": 6
+    },
+    "minCaTeachersPerEvent": 1
+  },
+  "leadTimePolicy": {
+    "idealApplicationSchoolDays": 7,
+    "basicSupportThresholdSchoolDays": 3,
+    "basicSupportLimits": {
+      "maxMcs": 2,
+      "maxBackstage": 3,
+      "maxReception": 4,
+      "allowComplexChoreography": false,
+      "allowMultiTeamMobilisation": false
+    },
+    "poolAdvanceOpenDays": 5,
+    "poolShortShiftMaxMinutes": 150,
+    "leaveAdvanceNoticeHours": 48,
+    "postEventCorrectionHours": 48,
+    "requiredNoticeTriad": ["assemblyTime", "venue", "onSiteContactId"]
+  },
+  "leaveClassificationTable": {
+    "hitPolicy": "FIRST",
+    "rules": [
+      {
+        "id": "LV01_ACADEMIC_PRIORITY",
+        "when": { "category": "ACADEMIC_SCHOOL" },
+        "then": { "slotStatus": "LEAVE_EXCUSED", "countsAsPenalty": false, "reasonCode": "SCHOOL_ACADEMIC_PRIORITY" }
+      },
+      {
+        "id": "LV02_SAFETY_MEDICAL",
+        "when": { "category": "SICK" },
+        "then": { "slotStatus": "LEAVE_EXCUSED", "countsAsPenalty": false, "reasonCode": "SICK_LEAVE_EXEMPT", "incrementCareWatch": true }
+      },
+      {
+        "id": "LV03_ADVANCE_48H",
+        "when": { "leadTimeHoursGte": 48 },
+        "then": { "slotStatus": "LEAVE_EXCUSED", "countsAsPenalty": false, "reasonCode": "ADVANCE_NOTICE_48H" }
+      },
+      {
+        "id": "LV04_LATE_PERSONAL",
+        "when": { "leadTimeHoursLt": 48 },
+        "then": { "slotStatus": "LEAVE_LATE_NOTICE", "countsAsPenalty": false, "triggersReplacementAlert": true, "reasonCode": "LATE_NOTICE_UNDER_48H" }
+      }
+    ]
+  },
+  "coreEligibilityRules": {
+    "minAttendanceForCore": 8,
+    "maxUnexcusedAbsencesInTerm": 0,
+    "rehabConsecutiveOnTimeRequired": 2,
+    "inactivityNoShowCleanupThreshold": 2,
+    "minSeniorForm": 4,
+    "careWatchSickLeaveThreshold": 3,
+    "coreDispatchCountsAgainstTeamAlternation": false,
+    "coreDispatchCountsAgainstPersonalWorkload": true,
+    "rankingOrder": [
+      "corePriorityScoreDesc",
+      "effectiveWorkloadAsc",
+      "lastDutyTsAsc",
+      "attendanceCountDesc",
+      "memberIdAsc"
+    ]
+  },
+  "fairRotationRules": {
+    "workloadWeights": {
+      "regularDuty": 1.0,
+      "coveringDuty": 1.25,
+      "poolShift": 1.0,
+      "coreDispatch": 1.0
+    },
+    "teamAlternationOrder": [
+      "hasEnoughHealthyMembersDesc",
+      "hasAvailableCoLeadDesc",
+      "standardRotationCountAsc",
+      "lastTeamServedTsAsc",
+      "healthyAvailabilityRatioDesc",
+      "teamIdAsc"
+    ],
+    "memberSelectionOrder": [
+      "effectiveWorkloadAsc",
+      "lastDutyTsAsc",
+      "attendanceCountAsc",
+      "memberIdAsc"
+    ],
+    "dualOfficeholderPolicy": {
+      "blockAsSpecialFullDayLead": true,
+      "allowStandardAssembly": true,
+      "allowShortPoolShift": true
+    },
+    "requireOverrideReason": true
+  },
+  "proactiveGatePolicy": {
+    "openBeforeAssemblyMinutes": 15,
+    "normalWindowAfterAssemblyMinutes": 15,
+    "slaEscalateToEventLeadMinutes": 10,
+    "slaEscalateToCaTeacherMinutes": 20,
+    "allowSnooze": false,
+    "maxSnoozes": 0,
+    "blockPastEventDebriefOnNextLogin": false,
+    "debriefPromptMode": "END_OF_EVENT_LIGHTWEIGHT_BANNER"
+  },
+  "escalationChain": [
+    {
+      "tier": "TIER_0_OWN_LEAD",
+      "rank": 0,
+      "accountableRole": "CO_LEAD_PRIMARY",
+      "description": "Own team Primary Co-Lead marks own team members"
+    },
+    {
+      "tier": "TIER_1_CO_LEAD_BACKUP",
+      "rank": 1,
+      "accountableRole": "CO_LEAD_DEPUTY",
+      "trigger": "Primary Co-Lead is ON_LEAVE_OR_ABSENT or explicitly delegated",
+      "description": "Partner Co-Lead in same team automatically absorbs roll-call"
+    },
+    {
+      "tier": "TIER_2_EVENT_LEAD",
+      "rank": 2,
+      "accountableRole": "EVENT_LEAD",
+      "trigger": "Both Co-Leads unavailable OR Roll-Call SLA (T+10m) breached",
+      "description": "Active Event Lead (including accepted mid-event deputy) absorbs roll-call"
+    },
+    {
+      "tier": "TIER_3_CA_TEACHER",
+      "rank": 3,
+      "accountableRole": "CA_TEACHER",
+      "trigger": "Event Lead unavailable OR Roll-Call SLA (T+20m) breached OR Event ended with unmarked slots",
+      "description": "Assigned active CA Teacher absorbs final accountability"
+    }
+  ],
+  "rbac": {
+    "dimensions": {
+      "actorRole": ["MEMBER", "CO_LEAD", "EVENT_LEAD", "CA_TEACHER", "HOST_TEACHER"],
+      "targetRole": ["MEMBER", "CO_LEAD", "EVENT_LEAD"],
+      "actorPresence": ["ACTIVE_PRESENT", "ON_LEAVE_OR_ABSENT"],
+      "teamMatch": ["SELF", "SAME_TEAM", "OTHER_TEAM"],
+      "timeWindow": ["PRE_EVENT", "ROLL_CALL_OPEN", "SLA_BREACHED_LIVE", "POST_EVENT_CORRECTION", "ARCHIVED_LOCKED"],
+      "escalationState": ["TIER_0_OWN_LEAD", "TIER_1_CO_LEAD_BACKUP", "TIER_2_EVENT_LEAD", "TIER_3_CA_TEACHER"]
+    },
+    "markAttendanceTable": {
+      "hitPolicy": "FIRST",
+      "rules": [
+        {
+          "id": "R01_DENY_HOST_TEACHER",
+          "when": { "actorRole": ["HOST_TEACHER"] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "HOST_TEACHER_READ_ONLY" }
+        },
+        {
+          "id": "R02_DENY_MEMBER",
+          "when": { "actorRole": ["MEMBER"] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "MEMBER_NO_ROLL_CALL_POWER" }
+        },
+        {
+          "id": "R03_DENY_SELF_MARK",
+          "when": { "teamMatch": ["SELF"] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "SELF_ATTENDANCE_FORBIDDEN" }
+        },
+        {
+          "id": "R04_DENY_ABSENT_ACTOR",
+          "when": { "actorPresence": ["ON_LEAVE_OR_ABSENT"] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "ACTOR_ON_LEAVE_OR_ABSENT" }
+        },
+        {
+          "id": "R05_DENY_PRE_EVENT",
+          "when": { "timeWindow": ["PRE_EVENT"] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "ROLL_CALL_WINDOW_NOT_OPEN" }
+        },
+        {
+          "id": "R06_ALLOW_TEACHER_POST_ARCHIVE",
+          "when": { "timeWindow": ["ARCHIVED_LOCKED"], "actorRole": ["CA_TEACHER"] },
+          "then": { "decision": "ALLOW", "requiresReason": true, "code": "TEACHER_POST_ARCHIVE_AMENDMENT" }
+        },
+        {
+          "id": "R07_DENY_ARCHIVED_NON_TEACHER",
+          "when": { "timeWindow": ["ARCHIVED_LOCKED"] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "EVENT_ARCHIVED_IMMUTABLE" }
+        },
+        {
+          "id": "R08A_ALLOW_TEACHER_MARK_EVENT_LEAD",
+          "when": { "actorRole": ["CA_TEACHER"], "targetRole": ["EVENT_LEAD"] },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "TEACHER_MARKS_EVENT_LEAD" }
+        },
+        {
+          "id": "R08B_ALLOW_TEACHER_ESCALATED_OR_POST",
+          "when": {
+            "actorRole": ["CA_TEACHER"],
+            "escalationState": ["TIER_3_CA_TEACHER"]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "TEACHER_TIER3_ESCALATION" }
+        },
+        {
+          "id": "R08C_ALLOW_TEACHER_POST_CORRECTION",
+          "when": {
+            "actorRole": ["CA_TEACHER"],
+            "timeWindow": ["POST_EVENT_CORRECTION"]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "TEACHER_POST_EVENT_CORRECTION" }
+        },
+        {
+          "id": "R08D_ALLOW_TEACHER_LIVE_OVERSIGHT",
+          "when": { "actorRole": ["CA_TEACHER"] },
+          "then": { "decision": "ALLOW", "requiresReason": true, "code": "TEACHER_SAFETY_OVERSIGHT_OVERRIDE" }
+        },
+        {
+          "id": "R09_ALLOW_EVENT_LEAD_MARK_CO_LEAD",
+          "when": { "actorRole": ["EVENT_LEAD"], "targetRole": ["CO_LEAD"] },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "EVENT_LEAD_MARKS_CO_LEAD" }
+        },
+        {
+          "id": "R10_ALLOW_EVENT_LEAD_MARK_PEER_LEAD",
+          "when": { "actorRole": ["EVENT_LEAD"], "targetRole": ["EVENT_LEAD"] },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "EVENT_LEAD_MARKS_PEER_LEAD" }
+        },
+        {
+          "id": "R11_ALLOW_EVENT_LEAD_MEMBER_ESCALATED",
+          "when": {
+            "actorRole": ["EVENT_LEAD"],
+            "targetRole": ["MEMBER"],
+            "escalationState": ["TIER_2_EVENT_LEAD", "TIER_3_CA_TEACHER"]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "EVENT_LEAD_ESCALATED_MEMBER_MARK" }
+        },
+        {
+          "id": "R12A_ALLOW_EVENT_LEAD_MEMBER_BREACHED_OR_POST",
+          "when": {
+            "actorRole": ["EVENT_LEAD"],
+            "targetRole": ["MEMBER"],
+            "timeWindow": ["SLA_BREACHED_LIVE", "POST_EVENT_CORRECTION"]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "EVENT_LEAD_SLA_OR_POST_MEMBER_MARK" }
+        },
+        {
+          "id": "R12B_ALLOW_EVENT_LEAD_MEMBER_OVERSIGHT",
+          "when": {
+            "actorRole": ["EVENT_LEAD"],
+            "targetRole": ["MEMBER"],
+            "timeWindow": ["ROLL_CALL_OPEN"]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": true, "code": "EVENT_LEAD_DIRECT_OVERSIGHT" }
+        },
+        {
+          "id": "R13A_ALLOW_CO_LEAD_OWN_MEMBER_LIVE",
+          "when": {
+            "actorRole": ["CO_LEAD"],
+            "targetRole": ["MEMBER"],
+            "teamMatch": ["SAME_TEAM"],
+            "timeWindow": ["ROLL_CALL_OPEN", "SLA_BREACHED_LIVE"]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "CO_LEAD_OWN_TEAM_ROLL_CALL" }
+        },
+        {
+          "id": "R13B_ALLOW_CO_LEAD_OWN_MEMBER_POST",
+          "when": {
+            "actorRole": ["CO_LEAD"],
+            "targetRole": ["MEMBER"],
+            "teamMatch": ["SAME_TEAM"],
+            "timeWindow": ["POST_EVENT_CORRECTION"]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": true, "code": "CO_LEAD_POST_EVENT_CORRECTION" }
+        },
+        {
+          "id": "R14_DENY_CO_LEAD_BUDDY_TICK",
+          "when": {
+            "actorRole": ["CO_LEAD"],
+            "targetRole": ["CO_LEAD", "EVENT_LEAD"]
+          },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "CO_LEAD_CANNOT_MARK_LEADERS" }
+        },
+        {
+          "id": "R15_DENY_CO_LEAD_OTHER_TEAM",
+          "when": {
+            "actorRole": ["CO_LEAD"],
+            "teamMatch": ["OTHER_TEAM"]
+          },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "CO_LEAD_CROSS_TEAM_FORBIDDEN" }
+        }
+      ]
+    },
+    "actionMatrix": {
+      "CREATE_EVENT": ["EVENT_LEAD", "CA_TEACHER"],
+      "EDIT_EVENT": ["EVENT_LEAD", "CA_TEACHER"],
+      "EDIT_BRIEF": ["EVENT_LEAD", "CA_TEACHER"],
+      "CONFIRM_BRIEF": ["CA_TEACHER", "HOST_TEACHER"],
+      "ASSIGN_ROTATION": ["EVENT_LEAD", "CA_TEACHER"],
+      "EDIT_OWN_TEAM_ROSTER": ["CO_LEAD", "EVENT_LEAD", "CA_TEACHER"],
+      "EDIT_ANY_TEAM_ROSTER": ["EVENT_LEAD", "CA_TEACHER"],
+      "EDIT_AWARDEES": ["EVENT_LEAD", "CA_TEACHER"],
+      "EDIT_SCRIPT": ["EVENT_LEAD", "CA_TEACHER"],
+      "PUBLISH_NOTICE": ["CO_LEAD", "EVENT_LEAD", "CA_TEACHER"],
+      "INITIATE_HANDOVER": ["EVENT_LEAD"],
+      "ACCEPT_HANDOVER": ["MEMBER", "CO_LEAD", "EVENT_LEAD"],
+      "REJECT_HANDOVER": ["MEMBER", "CO_LEAD", "EVENT_LEAD"],
+      "RETURN_HANDOVER": ["EVENT_LEAD"],
+      "FORCE_TEACHER_TAKEOVER": ["CA_TEACHER"],
+      "CLAIM_POOL_SHIFT": ["MEMBER", "CO_LEAD", "EVENT_LEAD"],
+      "DROP_POOL_SHIFT": ["MEMBER", "CO_LEAD", "EVENT_LEAD"],
+      "REPORT_SELF_LEAVE": ["MEMBER", "CO_LEAD", "EVENT_LEAD"],
+      "SUBMIT_SIGN_OUT": ["MEMBER", "CO_LEAD", "EVENT_LEAD"],
+      "SUBMIT_CLOSE_OUT": ["CO_LEAD", "EVENT_LEAD", "CA_TEACHER", "HOST_TEACHER"],
+      "RESOLVE_CARRYOVER": ["EVENT_LEAD", "CA_TEACHER"],
+      "ARCHIVE_EVENT": ["EVENT_LEAD", "CA_TEACHER"],
+      "OVERRIDE_CORE": ["EVENT_LEAD", "CA_TEACHER"],
+      "ARCHIVE_INACTIVE_MEMBER": ["CA_TEACHER"],
+      "EXPORT_ANNUAL_CSV": ["EVENT_LEAD", "CA_TEACHER"],
+      "COPY_ACCOUNT_CREDENTIAL": ["MEMBER", "CO_LEAD", "EVENT_LEAD", "CA_TEACHER", "HOST_TEACHER"],
+      "RESET_ACCOUNT_PASSWORD": ["EVENT_LEAD", "CA_TEACHER"],
+      "CHANGE_OWN_PASSWORD": ["MEMBER", "CO_LEAD", "EVENT_LEAD", "CA_TEACHER", "HOST_TEACHER"]
+    },
+    "credentialDimensions": {
+      "actorRole": ["MEMBER", "CO_LEAD", "EVENT_LEAD", "CA_TEACHER", "HOST_TEACHER"],
+      "targetAccountRole": ["MEMBER", "CO_LEAD", "EVENT_LEAD", "CA_TEACHER", "HOST_TEACHER"],
+      "isSelf": [true, false],
+      "isSameTeam": [true, false],
+      "credentialAction": ["COPY_ACCOUNT_CREDENTIAL", "RESET_ACCOUNT_PASSWORD", "CHANGE_OWN_PASSWORD"]
+    },
+    "credentialTable": {
+      "hitPolicy": "FIRST",
+      "rules": [
+        {
+          "id": "CR01_ALLOW_CHANGE_OWN_SELF",
+          "when": { "credentialAction": ["CHANGE_OWN_PASSWORD"], "isSelf": [true] },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "SELF_PASSWORD_CHANGE" }
+        },
+        {
+          "id": "CR02_DENY_CHANGE_OWN_NON_SELF",
+          "when": { "credentialAction": ["CHANGE_OWN_PASSWORD"], "isSelf": [false] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "DENY_UNAUTHORIZED_CREDENTIAL_ACCESS" }
+        },
+        {
+          "id": "CR03_ALLOW_SELF_COPY",
+          "when": { "credentialAction": ["COPY_ACCOUNT_CREDENTIAL"], "isSelf": [true] },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "SELF_COPY_CREDENTIAL" }
+        },
+        {
+          "id": "CR04_DENY_SELF_RESET",
+          "when": { "credentialAction": ["RESET_ACCOUNT_PASSWORD"], "isSelf": [true] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "USE_CHANGE_OWN_PASSWORD_INSTEAD" }
+        },
+        {
+          "id": "CR05A_ALLOW_CO_LEAD_COPY_OWN_TEAM",
+          "when": {
+            "actorRole": ["CO_LEAD"],
+            "targetAccountRole": ["MEMBER", "CO_LEAD"],
+            "isSelf": [false],
+            "isSameTeam": [true],
+            "credentialAction": ["COPY_ACCOUNT_CREDENTIAL"]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "CO_LEAD_COPY_OWN_TEAM_CREDENTIAL" }
+        },
+        {
+          "id": "CR05_DENY_NON_PRIVILEGED_OTHERS",
+          "when": { "actorRole": ["MEMBER", "CO_LEAD", "HOST_TEACHER"], "isSelf": [false] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "DENY_UNAUTHORIZED_CREDENTIAL_ACCESS" }
+        },
+        {
+          "id": "CR06_DENY_STUDENT_ACCESS_CA_TEACHER",
+          "when": { "actorRole": ["EVENT_LEAD"], "targetAccountRole": ["CA_TEACHER"], "isSelf": [false] },
+          "then": { "decision": "DENY", "requiresReason": false, "code": "DENY_STUDENT_RESET_CA_TEACHER" }
+        },
+        {
+          "id": "CR07A_ALLOW_CHAIR_COPY_STUDENT_OR_HOST",
+          "when": {
+            "actorRole": ["EVENT_LEAD"],
+            "targetAccountRole": ["MEMBER", "CO_LEAD", "EVENT_LEAD", "HOST_TEACHER"],
+            "credentialAction": ["COPY_ACCOUNT_CREDENTIAL"],
+            "isSelf": [false]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "CHAIR_COPY_STUDENT_OR_HOST_CREDENTIAL" }
+        },
+        {
+          "id": "CR07B_ALLOW_CHAIR_RESET_STUDENT_OR_HOST",
+          "when": {
+            "actorRole": ["EVENT_LEAD"],
+            "targetAccountRole": ["MEMBER", "CO_LEAD", "EVENT_LEAD", "HOST_TEACHER"],
+            "credentialAction": ["RESET_ACCOUNT_PASSWORD"],
+            "isSelf": [false]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": true, "code": "CHAIR_RESET_STUDENT_OR_HOST_CREDENTIAL" }
+        },
+        {
+          "id": "CR08_ALLOW_CA_TEACHER_PEER_WITH_REASON",
+          "when": {
+            "actorRole": ["CA_TEACHER"],
+            "targetAccountRole": ["CA_TEACHER"],
+            "isSelf": [false]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": true, "code": "CA_TEACHER_PEER_CREDENTIAL_AUDIT" }
+        },
+        {
+          "id": "CR09A_ALLOW_CA_TEACHER_COPY_OTHERS",
+          "when": {
+            "actorRole": ["CA_TEACHER"],
+            "credentialAction": ["COPY_ACCOUNT_CREDENTIAL"],
+            "isSelf": [false]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": false, "code": "CA_TEACHER_COPY_CREDENTIAL" }
+        },
+        {
+          "id": "CR09B_ALLOW_CA_TEACHER_RESET_OTHERS",
+          "when": {
+            "actorRole": ["CA_TEACHER"],
+            "credentialAction": ["RESET_ACCOUNT_PASSWORD"],
+            "isSelf": [false]
+          },
+          "then": { "decision": "ALLOW", "requiresReason": true, "code": "CA_TEACHER_RESET_CREDENTIAL" }
+        }
+      ]
+    }
+  },
+  "credentialPolicy": {
+    "minPasswordLength": 6,
+    "maskDisplay": "••••••••",
+    "neverLogPlaintext": true
+  },
+  "awardModel": {
+    "universalField": "award",
+    "legacyFields": ["subject", "level"],
+    "autoStripManualNotePatterns": [
+      "重複得獎",
+      "Event Lead\\s*須先交接",
+      "須先交接"
+    ]
+  },
+  "statecharts": {
+    "eventLifecycle": {
+      "initial": "DRAFT",
+      "terminal": ["ARCHIVED", "CANCELLED"],
+      "states": {
+        "DRAFT": { "transitions": ["BRIEF_PENDING_REVIEW", "CANCELLED"] },
+        "BRIEF_PENDING_REVIEW": { "transitions": ["CONFIRMED", "DRAFT", "CANCELLED"] },
+        "CONFIRMED": { "transitions": ["LIVE", "BRIEF_PENDING_REVIEW", "CANCELLED"] },
+        "LIVE": { "transitions": ["DEBRIEF_OPEN", "CANCELLED"] },
+        "DEBRIEF_OPEN": { "transitions": ["CLOSED"] },
+        "CLOSED": { "transitions": ["ARCHIVED", "DEBRIEF_OPEN"] },
+        "ARCHIVED": { "transitions": [] },
+        "CANCELLED": { "transitions": [] }
+      }
+    },
+    "rollCallGate": {
+      "initial": "DORMANT",
+      "terminal": ["COMPLETED"],
+      "states": {
+        "DORMANT": { "transitions": ["OPEN_BLOCKING", "COMPLETED"] },
+        "OPEN_BLOCKING": { "transitions": ["ESCALATED_T2", "ESCALATED_T3", "COMPLETED"] },
+        "ESCALATED_T2": { "transitions": ["ESCALATED_T3", "COMPLETED"] },
+        "ESCALATED_T3": { "transitions": ["COMPLETED"] },
+        "COMPLETED": { "transitions": [] }
+      }
+    },
+    "attendanceSlot": {
+      "initial": "UNMARKED",
+      "terminal": ["ATTENDED", "COVERING", "LEAVE_EXCUSED", "LEAVE_LATE_NOTICE", "ABSENT_UNEXCUSED"],
+      "states": {
+        "UNMARKED": {
+          "transitions": ["ATTENDED", "COVERING", "LEAVE_EXCUSED", "LEAVE_LATE_NOTICE", "ABSENT_UNEXCUSED"]
+        },
+        "ATTENDED": {
+          "transitions": ["COVERING", "LEAVE_EXCUSED", "LEAVE_LATE_NOTICE", "ABSENT_UNEXCUSED"]
+        },
+        "COVERING": {
+          "transitions": ["ATTENDED", "LEAVE_EXCUSED", "LEAVE_LATE_NOTICE", "ABSENT_UNEXCUSED"]
+        },
+        "LEAVE_EXCUSED": {
+          "transitions": ["ATTENDED", "COVERING", "LEAVE_LATE_NOTICE", "ABSENT_UNEXCUSED"]
+        },
+        "LEAVE_LATE_NOTICE": {
+          "transitions": ["ATTENDED", "COVERING", "LEAVE_EXCUSED", "ABSENT_UNEXCUSED"]
+        },
+        "ABSENT_UNEXCUSED": {
+          "transitions": ["ATTENDED", "COVERING", "LEAVE_EXCUSED", "LEAVE_LATE_NOTICE"]
+        }
+      }
+    },
+    "handover": {
+      "initial": "NONE",
+      "terminal": ["NONE", "RETURNED"],
+      "states": {
+        "NONE": { "transitions": ["PENDING_ACCEPTANCE", "ACTIVE_DELEGATED"] },
+        "PENDING_ACCEPTANCE": { "transitions": ["ACTIVE_DELEGATED", "NONE"] },
+        "ACTIVE_DELEGATED": { "transitions": ["RETURNED", "PENDING_ACCEPTANCE"] },
+        "RETURNED": { "transitions": ["PENDING_ACCEPTANCE", "ACTIVE_DELEGATED", "NONE"] }
+      }
+    }
+  },
+  "briefInvalidationMap": {
+    "timeVenue": { "invalidatesApproval": true, "invalidatesNotice": true, "notifyTargets": ["CA_TEACHERS", "HOST_TEACHERS", "ALL_SCHEDULED_TEAMS", "EVENT_LEAD"] },
+    "contact": { "invalidatesApproval": true, "invalidatesNotice": true, "notifyTargets": ["CA_TEACHERS", "ALL_SCHEDULED_TEAMS", "EVENT_LEAD"] },
+    "staffEquip": { "invalidatesApproval": true, "invalidatesNotice": false, "notifyTargets": ["CA_TEACHERS", "AFFECTED_TEAMS", "EVENT_LEAD"] },
+    "authority": { "invalidatesApproval": true, "invalidatesNotice": false, "notifyTargets": ["CA_TEACHERS", "CO_LEADS", "EVENT_LEAD"] },
+    "contingency": { "invalidatesApproval": true, "invalidatesNotice": false, "notifyTargets": ["CA_TEACHERS", "CO_LEADS", "EVENT_LEAD"] },
+    "scale": { "invalidatesApproval": true, "invalidatesNotice": false, "notifyTargets": ["CA_TEACHERS", "HOST_TEACHERS", "EVENT_LEAD"] }
+  },
+  "auditEventTaxonomy": [
+    "EVENT_CREATED",
+    "EVENT_UPDATED",
+    "EVENT_TRANSITIONED",
+    "BRIEF_EDITED_AND_INVALIDATED",
+    "BRIEF_CONFIRMED",
+    "ROTATION_ASSIGNED",
+    "ROTATION_OVERRIDDEN",
+    "ROSTER_MEMBER_ADDED",
+    "ROSTER_MEMBER_TOGGLED",
+    "ATTENDANCE_MARKED",
+    "LEAVE_REPORTED",
+    "CONTACT_AUTO_REASSIGNED",
+    "ROLL_CALL_DELEGATED",
+    "ROLL_CALL_CONFIRMED",
+    "POST_DEBRIEF_ROLL_CALL_CONFIRMED",
+    "ROLL_CALL_SLA_BREACHED",
+    "ESCALATION_TRIGGERED",
+    "HANDOVER_INITIATED",
+    "HANDOVER_ACCEPTED",
+    "HANDOVER_REJECTED",
+    "HANDOVER_RETURNED",
+    "TEACHER_TAKEOVER",
+    "POOL_SHIFT_CLAIMED",
+    "POOL_SHIFT_DROPPED",
+    "AWARDEE_UPDATED",
+    "SCRIPT_SYNCED",
+    "NOTICE_PUBLISHED",
+    "DEBRIEF_SIGN_OUT_SUBMITTED",
+    "DEBRIEF_CLOSE_OUT_SUBMITTED",
+    "CARRYOVER_CREATED",
+    "CARRYOVER_RESOLVED",
+    "CORE_OVERRIDDEN",
+    "MEMBER_CLEANUP_FLAGGED",
+    "MEMBER_ARCHIVED",
+    "TEACHER_POST_ARCHIVE_AMENDMENT",
+    "CREDENTIAL_COPIED",
+    "CREDENTIAL_PASSWORD_RESET",
+    "CREDENTIAL_OWN_PASSWORD_CHANGED"
+  ]
+}
