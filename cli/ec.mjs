@@ -2,10 +2,11 @@
 // Event Centre CLI (ec): zero-dependency Node 22+ client for /api/v1/*.
 // Token lookup order: EVENT_CENTRE_TOKEN env -> macOS Keychain -> ~/.config/event-centre/token.
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 
 const DEFAULT_URL = "https://event-centre.tmcssca.workers.dev";
 const KEYCHAIN_SERVICE = "event-centre-cli";
@@ -26,8 +27,11 @@ Global flags:
   -h, --help          Show help
 
 Commands:
-  auth login --token-stdin                  Save an ec_live_ token locally
-  auth bootstrap --name <n> [options]       Sign in once, mint a scoped token, sign out
+  auth login [--name <n>] [--actor <a>] [--scopes <s,...>] [--no-open]
+                                            One-click authorize in your signed-in Event Centre browser
+  auth login --token-stdin                  Save an ec_live_ token directly
+  auth setup [--actor "<name>"]             Interactive password sign-in and token setup
+  auth bootstrap --name <n> [options]       Non-interactive sign-in via --password-stdin
     --account "Event Lead" --actor "<name>" --scopes read,events:write,org:write --password-stdin
   auth status                               Verify current token and scopes
   auth logout                               Remove saved local token
@@ -101,30 +105,126 @@ function readStdin() {
   return fs.readFileSync(0, "utf8").trim();
 }
 
+function readPasswordPrompt(promptText) {
+  if (!process.stdin.isTTY) return readStdin();
+  return new Promise((resolve) => {
+    process.stderr.write(promptText);
+    const stdin = process.stdin;
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+    let buf = "";
+    const onData = (ch) => {
+      if (ch === "\u0003") { stdin.setRawMode(false); process.stderr.write("\n"); process.exit(130); }
+      if (ch === "\r" || ch === "\n") {
+        stdin.setRawMode(false);
+        stdin.pause();
+        stdin.removeListener("data", onData);
+        process.stderr.write("\n");
+        resolve(buf.trim());
+        return;
+      }
+      if (ch === "\u007f" || ch === "\b") { buf = buf.slice(0, -1); return; }
+      buf += ch;
+    };
+    stdin.on("data", onData);
+  });
+}
+
+function openBrowser(url) {
+  try {
+    const cmd = process.platform === "darwin" ? "open" : process.platform === "win32" ? "cmd" : "xdg-open";
+    const args = process.platform === "win32" ? ["/c", "start", "", url] : [url];
+    const p = spawn(cmd, args, { detached: true, stdio: "ignore" });
+    p.unref();
+    return true;
+  } catch { return false; }
+}
+
+async function webLogin(flags) {
+  const state = crypto.randomBytes(16).toString("hex");
+  const name = String(flags.name || `ec-${os.hostname()}`).slice(0, 60);
+  const scopes = listFlag(flags.scopes) || ["read", "events:write", "org:write", "teachers:credentials"];
+  const timeoutMs = Math.max(15000, (Number(flags.timeout) || 180) * 1000);
+
+  let finish, failAuth;
+  const done = new Promise((res, rej) => { finish = res; failAuth = rej; });
+
+  const html = (title, body) => `<!doctype html><html lang="zh-Hant-HK"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:17px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;background:#f5f5f7;color:#1d1d1f}@media(prefers-color-scheme:dark){body{background:#111;color:#f5f5f7}}main{max-width:420px;padding:32px;text-align:center}h1{font-size:22px;margin:0 0 8px;font-weight:600}p{margin:0;opacity:.7}</style></head><body><main><h1>${title}</h1><p>${body}</p></main></body></html>`;
+
+  const server = http.createServer(async (req, res) => {
+    const u = new URL(req.url, "http://127.0.0.1");
+    if (req.method === "POST" && u.pathname === "/callback") {
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const raw = Buffer.concat(chunks).toString("utf8");
+      let data = {};
+      if ((req.headers["content-type"] || "").includes("application/json")) {
+        try { data = JSON.parse(raw); } catch { data = {}; }
+      } else {
+        data = Object.fromEntries(new URLSearchParams(raw).entries());
+      }
+      if (data.state !== state || !String(data.token || "").startsWith("ec_live_")) {
+        res.writeHead(400, { "content-type": "text/html; charset=utf-8" });
+        res.end(html("授權無效", "狀態碼或憑證不正確，請重新執行 ec auth login。"));
+        return;
+      }
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+      res.end(html("已授權 Event Centre CLI", "憑證已安全儲存至本機，你可以關閉此分頁。"));
+      finish({ token: String(data.token), id: data.id || "", name: data.name || name, actor: data.actor || "" });
+      return;
+    }
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("Not found");
+  });
+
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address();
+  const qs = new URLSearchParams({ cli_auth: "1", port: String(port), state, name, scopes: scopes.join(",") });
+  if (flags.actor) qs.set("actor", String(flags.actor));
+  const authUrl = `${baseUrl(flags)}/?${qs.toString()}`;
+
+  const opened = flags["no-open"] ? false : openBrowser(authUrl);
+  process.stderr.write(`${opened ? "Opened browser to authorize" : "Open to authorize"}: ${authUrl}\n`);
+
+  const timer = setTimeout(() => failAuth(new Error("timed out waiting for browser authorization")), timeoutMs);
+  try {
+    const result = await done;
+    clearTimeout(timer);
+    server.closeAllConnections();
+    server.close();
+    const where = saveToken(result.token);
+    const me = await api(flags, "GET", "me", { tokenOverride: result.token });
+    return { ok: true, stored_in: where, token: me };
+  } catch (e) {
+    clearTimeout(timer);
+    server.closeAllConnections();
+    server.close();
+    fail(5, { error: "web_auth_failed", detail: e.message });
+  }
+}
+
 function loadToken() {
   if (process.env.EVENT_CENTRE_TOKEN) return process.env.EVENT_CENTRE_TOKEN.trim();
+  try {
+    const t = fs.readFileSync(TOKEN_FILE, "utf8").trim();
+    if (t) return t;
+  } catch { /* fall through */ }
   if (process.platform === "darwin") {
     try {
       const t = execFileSync("security", ["find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
       if (t) return t;
-    } catch { /* fall through */ }
+    } catch { /* none */ }
   }
-  try {
-    const t = fs.readFileSync(TOKEN_FILE, "utf8").trim();
-    if (t) return t;
-  } catch { /* none */ }
   return "";
 }
 
 function saveToken(token) {
-  if (process.platform === "darwin") {
-    try {
-      execFileSync("security", ["add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w", token], { stdio: "ignore" });
-      return "keychain";
-    } catch { /* fallback to file */ }
-  }
   fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
   fs.writeFileSync(TOKEN_FILE, token + "\n", { mode: 0o600 });
+  if (process.platform === "darwin") {
+    try { execFileSync("security", ["add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", KEYCHAIN_ACCOUNT, "-w", token], { stdio: "ignore" }); } catch { /* file already saved */ }
+  }
   return TOKEN_FILE;
 }
 
@@ -276,21 +376,27 @@ async function main() {
 
   if (cmd === "auth") {
     if (sub === "login") {
-      const token = flags["token-stdin"] ? readStdin() : String(flags.token || "");
-      if (!token.startsWith("ec_live_")) fail(2, { error: "expected ec_live_ token via --token-stdin" });
-      const where = saveToken(token);
-      const me = await api(flags, "GET", "me", { tokenOverride: token });
-      emit({ ok: true, stored_in: where, token: me }, flags);
+      if (flags["token-stdin"] || flags.token) {
+        const token = flags["token-stdin"] ? readStdin() : String(flags.token || "");
+        if (!token.startsWith("ec_live_")) fail(2, { error: "expected ec_live_ token via --token-stdin" });
+        const where = saveToken(token);
+        const me = await api(flags, "GET", "me", { tokenOverride: token });
+        emit({ ok: true, stored_in: where, token: me }, flags);
+        return;
+      }
+      emit(await webLogin(flags), flags);
       return;
     }
-    if (sub === "bootstrap") {
+    if (sub === "setup" || sub === "bootstrap") {
       const account = String(flags.account || "Event Lead");
       const name = String(flags.name || `ec-${os.hostname()}`);
-      const password = flags["password-stdin"] ? readStdin() : (process.env.EVENT_CENTRE_PASSWORD || "");
-      if (!password) fail(2, { error: "provide password via --password-stdin or EVENT_CENTRE_PASSWORD" });
+      const password = flags["password-stdin"]
+        ? readStdin()
+        : (process.env.EVENT_CENTRE_PASSWORD || (sub === "setup" ? await readPasswordPrompt(`${account} password: `) : ""));
+      if (!password) fail(2, { error: "provide password via `ec auth login`, `ec auth setup`, or --password-stdin" });
       const humanTok = await humanLogin(flags, account, password);
       try {
-        const scopes = listFlag(flags.scopes);
+        const scopes = listFlag(flags.scopes) || (sub === "setup" ? ["read", "events:write", "org:write", "teachers:credentials"] : undefined);
         const minted = await req(`${baseUrl(flags)}/api/v1/tokens`, {
           method: "POST",
           headers: { authorization: `Bearer ${humanTok}`, "content-type": "application/json" },
