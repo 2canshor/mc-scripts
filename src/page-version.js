@@ -1,2 +1,2 @@
 // Written by build/build.py: the version of src/events.html
-export const PAGE_VERSION = "66a46faab686";
+export const PAGE_VERSION = "d67a03fd15c1";

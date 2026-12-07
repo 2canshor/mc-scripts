@@ -1354,6 +1354,16 @@ function sheet() {
   if (s.k === 'history') h = bar(close, 'History', '') + `<div class="list">${ev.log.map((e, i) => { const txt = `<span>${esc(e.what)}<span class="cap">${esc(dmy(e.at.slice(0, 8)) + e.at.slice(8))}　${mention(e.who)}</span></span>`;
     return e.snap && isLead() ? `<button class="row" data-a="askrestore:${i}" style="grid-template-columns:minmax(0,1fr) auto">${txt}<span class="muted">Restore</span></button>` : `<div class="row">${txt}</div>`; }).join('') || '<p class="empty">No changes yet</p>'}</div>`; // tell-ok: history time and person
   if (s.k === 'delete') h = bar(cancel(), 'Delete Event?', '') + `<p class="note">${esc(ev.name)}: its Rundown, tasks and documents go for everyone.</p><button class="nb glass danger" style="width:100%;font-weight:600" data-a="delevent">Delete Event</button>`;
+  if (s.k === 'cliauth' && S.cliAuth) {
+    const c = S.cliAuth, kv = (k, val) => `<div class="row" style="grid-template-columns:5.5em minmax(0,1fr)"><span class="t">${k}</span><span>${val}</span></div>`;
+    const actor = c.actor || (S.who ? `${S.who} (Agent)` : `${(ACCT() || {}).id || 'Event Lead'} (Agent)`);
+    const label = {read: 'Read events', 'events:write': 'Edit events', 'org:write': 'Manage organisation', 'teachers:credentials': 'Teacher credentials'};
+    if (!isLead()) h = bar(close, 'Authorize CLI', '') + `<p class="note">Sign in as Event Lead or Editor to authorize CLI access.</p>`;
+    else if (c.token) h = bar(close, 'CLI Authorized', '') + `<div class="list">${kv('Client', esc(c.name))}${kv('Token', `<span style="word-break:break-all">${esc(c.token)}</span>`)}</div><button class="nb pri" style="width:100%;margin-top:16px" data-a="copyclitok">Copy Token</button>`;
+    else h = bar(close, 'Authorize CLI', '') + `<div class="list">${kv('Client', esc(c.name))}${kv('Actor', esc(actor))}${kv('Access', esc(c.scopes.map(x => label[x] || x).join(' · ')))}</div>` +
+      (c.err ? `<p class="note" style="color:var(--red)">${esc(c.err)}</p>` : '') +
+      `<button class="nb pri" style="width:100%;margin-top:16px" data-a="cliauthok"${c.busy ? ' disabled' : ''}>${c.busy ? 'Authorizing…' : 'Authorize'}</button>`;
+  }
   return `<div class="dimbg" data-a="bg"><div class="sheet" role="dialog" aria-modal="true">${h}</div></div>`;
 }
 // Menus: glass, a symbol before each item (MC Scripts' add menu)
@@ -1404,6 +1414,7 @@ function render(y0 = pageY()) {
   if (!keep) barEl.innerHTML = (o.l ? `<div class="ctl l">${o.l}</div>` : '') + (o.r ? `<div class="ctl r">${o.r}</div>` : '') + `<div class="edge"></div><div class="bt" aria-hidden="true">${S.edit ? '' : esc(o.title || '')}</div>` +
     (o.fab ? `<button class="fab" data-a="${o.fab.act}" aria-label="${o.fab.label}">${ic('plus')}</button>` : '') + (o.fab && !o.search ? '<div class="edge b"></div>' : '') + (o.search ? `<div class="edge b"></div><label class="search glass${o.fab ? ' withfab' : ''}">${ic('search')}<input data-find placeholder="Search" value="${esc(S.find)}" aria-label="${o.search === 'help' ? 'Search videos' : 'Search events'}" enterkeyhint="search"></label>` : '');
   markGaps(); fitAll(app); fitPage(); const y = o.root && !wasEvents ? eventsY : y0;
+  if (S.cliAuth && SYNC.token && SYNC.loaded && !(peopleOf(ACCT()).length && !S.who) && !S.sheet) S.sheet = {k: 'cliauth'};
   if (Math.abs(pageY() - y) > 1) scrollPage(y); onScroll(); layer(); persistSoon();
   // one date column for every event row, as wide as the widest date
   const ds = [...app.querySelectorAll('.g-ev>.t')]; app.style.removeProperty('--dw'); if (ds.length) app.style.setProperty('--dw', Math.ceil(Math.max(...ds.map(d => d.getBoundingClientRect().width))) + 'px');
@@ -1641,7 +1652,24 @@ document.addEventListener('click', async e => {
       if (k === 'new') S.draft = {name: '', date: '', asmTime: '', venue: '', leading: ''};
       S.sheet = {k, id: x}; layer();
       break; }
-    case 'close': case 'bg': S.sheet = null; render(); break;
+    case 'close': case 'bg': if (S.sheet && S.sheet.k === 'cliauth') S.cliAuth = null; S.sheet = null; render(); break;
+    case 'cliauthok': { const c = S.cliAuth; if (!c || c.busy || !isLead()) break;
+      c.busy = true; c.err = ''; layer();
+      try {
+        const r = await api('v1/tokens', {method: 'POST', body: JSON.stringify({name: c.name, ...(c.actor ? {actor: c.actor} : {}), scopes: c.scopes})});
+        const b = await r.json().catch(() => ({}));
+        if (!r.ok || !b.token) { c.busy = false; c.err = b.error || 'Could not authorize'; layer(); break; }
+        if (c.port && c.state) {
+          const f = document.createElement('form'); f.method = 'POST'; f.action = `http://127.0.0.1:${c.port}/callback`; f.style.display = 'none';
+          [['token', b.token], ['state', c.state], ['id', b.id || ''], ['name', b.name || c.name], ['actor', b.actor || ''], ['scopes', (b.scopes || c.scopes).join(',')]].forEach(([k, v]) => {
+            const inp = document.createElement('input'); inp.type = 'hidden'; inp.name = k; inp.value = String(v); f.appendChild(inp);
+          });
+          document.body.appendChild(f); f.submit();
+        } else { c.token = b.token; c.busy = false; layer(); }
+      } catch (e) { c.busy = false; c.err = 'Connection failed'; layer(); }
+      break; }
+    case 'copyclitok': { const tok = S.cliAuth && S.cliAuth.token; if (!tok) break;
+      try { await navigator.clipboard.writeText(tok); toast('Copied'); } catch (e) { toast('Could not copy'); } break; }
     case 'create': { const n = S.draft, id = uid();
       EVENTS.push({id, v: 4, date: n.date, name: n.name.trim(), asmTime: n.asmTime, venue: n.venue, leading: n.leading ? n.leading.split(/[、,，]/).map(x => x.trim()).filter(Boolean) : [], support: [], lead: CHAIRS.includes(V().name) ? V().name : '', remarks: '', groups: [], mcs: [], rows: [], tasks: [], awards: {}, guests: null, att: {}, leave: {}, log: [], upd: {}});
       log(EVENTS[EVENTS.length - 1], 'Created the event'); S.sheet = null; go({p: 'event', ev: id}); persistSoon(0); break; }
@@ -2603,6 +2631,20 @@ async function exportDoc(ev, id) {
 /* ---------- Start: the last account on this device, its copy of the events, then the server ---------- */
 // A device signed in to Teacher or Admin before they were renamed (26/10/02) carries on as Viewer or Editor
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+// One-click CLI authorization (?cli_auth=1&port=<local>&state=<hex>&name=...&actor=...&scopes=...)
+function readCliAuth() {
+  const q = new URLSearchParams(location.search);
+  if (q.get('cli_auth') !== '1') return null;
+  const p = Number(q.get('port')), st = (q.get('state') || '').trim();
+  const port = Number.isInteger(p) && p >= 1024 && p <= 65535 && /^[a-f0-9]{16,64}$/.test(st) ? p : 0;
+  const name = (q.get('name') || 'Event Centre CLI').trim().slice(0, 60);
+  const actor = (q.get('actor') || '').trim().slice(0, 50);
+  const ok = new Set(['read', 'events:write', 'org:write', 'teachers:credentials']);
+  const sc = (q.get('scopes') || 'read,events:write,org:write,teachers:credentials').split(',').map(x => x.trim()).filter(x => ok.has(x));
+  try { history.replaceState(null, '', '/'); } catch (e) {}
+  return {port, state: port ? st : '', name, actor, scopes: sc.length ? sc : ['read', 'events:write', 'org:write'], busy: false, token: '', err: ''};
+}
+S.cliAuth = readCliAuth();
 SYNC.token = store.get('token'); S.acct = ({Teacher: 'Viewer', Admin: 'Editor'})[store.get('acct')] || store.get('acct'); S.who = store.get('who'); S.seen = store.get('seen') || {}; XACCT = store.get('xacct');
 PHOTOS = store.get('photos') || {};
 if (SYNC.token && ACCT()) {
